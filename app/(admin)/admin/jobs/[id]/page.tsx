@@ -658,7 +658,9 @@ export default function JobDetailReport() {
         multi ? `REACHED_${i + 1}` : "REACHED",
         multi ? `OFFLOADING_${i + 1}` : "OFFLOADING"
       ]),
-      booking?.lastPoint?.source === "reassignment" ? "REPOSITIONING" : "RETURNING",
+      // A Returning trip whose next job starts at its last drop stays Returning
+      // until that job is approved, so it keeps its own step here.
+      booking?.lastPoint?.source === "reassignment" && rawStatus !== "RETURNING" ? "REPOSITIONING" : "RETURNING",
       "COMPLETED"
     ];
     const currentIdx = statusOrder.indexOf(rawStatus);
@@ -1394,7 +1396,12 @@ export default function JobDetailReport() {
                     // at offloading time nobody knows yet whether the truck heads
                     // home or gets a new job. Keeping it here is what stops
                     // COMPLETED from becoming tappable straight after offloading.
-                    booking?.lastPoint?.source === "reassignment" ? "REPOSITIONING" : "RETURNING",
+                    // A Returning trip whose next job starts at its last drop stays
+                    // Returning until that job is approved: keep its own step.
+                    booking?.lastPoint?.source === "reassignment" &&
+                    String(booking?.tripStatus || "").toUpperCase() !== "RETURNING"
+                      ? "REPOSITIONING"
+                      : "RETURNING",
                     "COMPLETED"
                   ];
 
