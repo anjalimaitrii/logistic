@@ -5,6 +5,8 @@ import { useRouter } from "next/navigation";
 import AdminLayout from "@/components/admin/AdminLayout";
 import CommonTable from "@/components/admin/CommonTable";
 import DateRangeFilter from "@/components/admin/DateRangeFilter";
+import ExportExcelButton from "@/components/admin/ExportExcelButton";
+import { downloadExcel, excelFileName } from "@/lib/excelExport";
 import {
   Package,
   Clock,
@@ -28,7 +30,7 @@ import { uploadService } from "@/services/uploadService";
 import { isTripCompleted, hasPodNumber } from "@/lib/tripCompletion";
 import { isLastOffloading, isCargoDone, stopCounts, statusLabel } from "@/lib/tripStage";
 import { clientNameOf, companyNameOf } from "@/lib/bookingParty";
-import { formatDate, inDateRange } from "@/lib/datetime";
+import { formatDate, inDateRange, todayAppDateKey } from "@/lib/datetime";
 
 export default function AdminJobsPage() {
   const router = useRouter();
@@ -229,6 +231,17 @@ export default function AdminJobsPage() {
   // In-progress trips (approved → returning), plus finished trips still waiting
   // on their POD number. Completed trips with a POD live on Completed Jobs.
   const displayedData = jobsData.filter(j => !j.isComplete || j.needsPOD);
+
+  // Every row the filters let through, not just the page on screen.
+  const exportExcel = () =>
+    downloadExcel(excelFileName("jobs", dateFrom, dateTo, todayAppDateKey()), [{
+      name: "Active Trips",
+      columns: ["Trip ID", "Date", "Schedule", "Company", "Client", "Status", "POD Pending", "Truck", "Driver", "Route"],
+      rows: displayedData.map(r => [
+        r.id, r.date, r.scheduleDate, r.companyName, r.client, r.status, r.needsPOD,
+        r.truck, r.driver, r.route.join(" → "),
+      ]),
+    }]);
 
   // The offloading receipt for a finished trip that never got its POD number.
   // Saving it with a POD is what moves the trip on to Completed Jobs.
@@ -620,6 +633,7 @@ export default function AdminJobsPage() {
                 {uniqueClients.map(c => <option key={c} value={c}>{c}</option>)}
               </select>
               <DateRangeFilter from={dateFrom} to={dateTo} onChange={(f, t) => { setDateFrom(f); setDateTo(t); }} />
+              <ExportExcelButton onExport={exportExcel} disabled={isLoading || displayedData.length === 0} />
               <div className="bg-emerald-50 text-emerald-600 px-3 py-1.5 rounded-xl text-[10px] font-bold uppercase tracking-widest border border-emerald-100 flex items-center gap-2">
                 <div className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
                 {displayedData.length} Result{displayedData.length !== 1 ? 's' : ''}

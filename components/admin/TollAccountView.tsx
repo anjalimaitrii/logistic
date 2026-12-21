@@ -3,7 +3,9 @@
 import { useState, useEffect, useRef } from "react";
 import { TOLL_LOW_BALANCE } from "@/components/admin/AlertsSidebar";
 import { tollService } from "@/services/tollService";
-import { formatDateTime } from "@/lib/datetime";
+import { formatDateTime, todayAppDateKey } from "@/lib/datetime";
+import { downloadExcel, excelFileName } from "@/lib/excelExport";
+import ExportExcelButton from "@/components/admin/ExportExcelButton";
 import { Wallet, Plus, TrendingDown, TrendingUp, ArrowUpRight, ArrowDownRight, FileSpreadsheet, Upload, CheckCircle2, AlertTriangle, Truck } from "lucide-react";
 
 // Toll Account screen, layout-free so it can be mounted under both AdminLayout
@@ -155,6 +157,52 @@ export default function TollAccountView({ walletOnly = false }: { walletOnly?: b
         return [...byTrip.values()].sort((a, b) => new Date(b.lastToll).getTime() - new Date(a.lastToll).getTime());
       })()
     : (tollData?.trips || []);
+
+  // One sheet per tab (Trip-wise, All Entries, Unmatched) plus the wallet's
+  // transactions, all within the date range when one is set. The workbook opens
+  // on the sheet of the tab being looked at.
+  const exportExcel = () => {
+    const when = (d: string | number | Date | null | undefined) => (d ? formatDateTime(d, { hour12: true }) : "");
+    const fTx = filterActive ? transactions.filter((t) => t.date && inRange(t.date)) : transactions;
+    const txSum = (type: string) => fTx.filter((t) => t.type === type).reduce((s, t) => s + (Number(t.amount) || 0), 0);
+    const entriesSheet = (name: string, list: typeof fEntries) => ({
+      name,
+      columns: ["Date", "Truck", "Plaza", "Charge (K)", "Status", "Trip ID"],
+      rows: list.map((e) => [
+        when(e.date), e.rawRegNo || e.regNo || "", e.plaza || "", Number(e.charge) || 0,
+        e.matchStatus === "matched" ? "Matched" : "Unmatched",
+        e.matchStatus === "matched" ? displayTripId(e.bookingId, e.tripId) : "",
+      ]),
+      footer: ["", "", "TOTAL", list.reduce((s, e) => s + (Number(e.charge) || 0), 0)],
+    });
+    // Sheet order below: 0 Trip-wise, 1 All Entries, 2 Unmatched, 3 Transactions.
+    const openOn = { trips: 0, all: 1, unmatched: 2 }[tab];
+    downloadExcel(excelFileName("toll_sheet", dateFrom, dateTo, todayAppDateKey()), [
+      {
+        name: "Trip-wise",
+        columns: ["Trip ID", "Truck", "Tolls", "Plazas", "First Toll", "Last Toll", "Total (K)"],
+        rows: fTrips.map((t) => [
+          displayTripId(t._id, t.tripId), t.regNo || "", Number(t.count) || 0,
+          [...new Set(((t.plazas || []) as string[]).filter(Boolean))].join(" → "),
+          when(t.firstToll), when(t.lastToll), Number(t.total) || 0,
+        ]),
+        footer: ["", "", "", "", "", "TOTAL", fTrips.reduce((s: number, t) => s + (Number(t.total) || 0), 0)],
+      },
+      entriesSheet("All Entries", fEntries),
+      // Same rule as the Unmatched tab on screen.
+      entriesSheet("Unmatched", fEntries.filter((e) => e.matchStatus === "unmatched")),
+      {
+        name: "Transactions",
+        columns: ["Date", "Type", "Description", "Trip ID", "Recharge (K)", "Deduction (K)"],
+        rows: fTx.map((t) => [
+          when(t.date), t.type === "recharge" ? "Recharge" : "Deduction", t.description || "", t.tripId || "",
+          t.type === "recharge" ? Number(t.amount) || 0 : "",
+          t.type === "recharge" ? "" : Number(t.amount) || 0,
+        ]),
+        footer: ["", "", "", "TOTAL", txSum("recharge"), txSum("deduction")],
+      },
+    ], openOn);
+  };
 
   return (
       <div className="p-6 max-w-5xl mx-auto space-y-6">
@@ -311,6 +359,12 @@ export default function TollAccountView({ walletOnly = false }: { walletOnly?: b
               </div>
             </div>
             <div className="flex items-center gap-2">
+              <ExportExcelButton
+                size="md"
+                label="Download Excel"
+                onExport={exportExcel}
+                disabled={isLoadingEntries || isLoading || (!fEntries.length && !transactions.length)}
+              />
               <input
                 ref={fileInputRef}
                 type="file"

@@ -5,6 +5,8 @@ import { useRouter } from "next/navigation";
 import AdminLayout from "@/components/admin/AdminLayout";
 import CommonTable from "@/components/admin/CommonTable";
 import DateRangeFilter from "@/components/admin/DateRangeFilter";
+import ExportExcelButton from "@/components/admin/ExportExcelButton";
+import { downloadExcel, excelFileName, type ExcelCell } from "@/lib/excelExport";
 import {
   Package,
   CheckSquare,
@@ -25,7 +27,7 @@ import ReceivePaymentDrawer from "@/components/admin/ReceivePaymentDrawer";
 import PodReceiptViewer from "@/components/admin/PodReceiptViewer";
 import { isTripCompleted, hasPodNumber } from "@/lib/tripCompletion";
 import { clientNameOf, companyNameOf, invoicePartyOf } from "@/lib/bookingParty";
-import { formatDate, inDateRange } from "@/lib/datetime";
+import { formatDate, inDateRange, todayAppDateKey } from "@/lib/datetime";
 import { getAdminAccountType, type AdminAccountType } from "@/lib/adminRole";
 
 // Same TPIN the invoice prints: one typed on the invoice wins over the company's.
@@ -217,6 +219,41 @@ export default function AdminCompletedJobsPage() {
   const completedRows = jobsData.filter(j => j.isComplete && hasPodNumber(j.raw));
   // The stages overlap — an invoiced trip can still be waiting on its payment.
   const displayedData = stageFilter === "all" ? completedRows : completedRows.filter(STAGES[stageFilter].test);
+
+  // Every row the filters let through, not just the page on screen. Amounts go
+  // only to the admin — employees see this page without the money side.
+  const exportExcel = () => {
+    const withMoney = accountType !== "employee";
+    const amountsOf = (b: { finalAmount?: unknown; advancePaid?: unknown }) => {
+      const billed = Number(b?.finalAmount) || 0;
+      const paid = Number(b?.advancePaid) || 0;
+      return { billed, paid, balance: billed - paid };
+    };
+    const columns = [
+      "Invoice / Cash ID", "Trip ID", "Date", "Schedule", "Company", "Client", "TPIN", "POD No",
+      "Status", "Truck", "Driver", "Route", "Invoiced", "Payment",
+      ...(withMoney ? ["Final Amount (K)", "Paid (K)", "Balance (K)"] : []),
+    ];
+    const rows: ExcelCell[][] = displayedData.map(r => {
+      const a = amountsOf(r.raw);
+      return [
+        newIdByBooking[r.raw._id] || "", r.raw.tripId || "", r.date, r.scheduleDate, r.companyName, r.client,
+        r.tpin, r.podNo, r.status, r.truck, r.driver, r.route.join(" → "), r.isInvoiced,
+        r.isFullyPaid ? "Paid" : r.isPaymentFinalized ? "Pending" : "Not finalized",
+        ...(withMoney ? [a.billed, a.paid, a.balance] : []),
+      ];
+    });
+    const sum = (k: "billed" | "paid" | "balance") =>
+      displayedData.reduce((s, r) => s + amountsOf(r.raw)[k], 0);
+    downloadExcel(excelFileName("completed_jobs", dateFrom, dateTo, todayAppDateKey()), [{
+      name: "Completed Trips",
+      columns,
+      rows,
+      footer: withMoney
+        ? [...Array(columns.length - 4).fill(""), "TOTAL", sum("billed"), sum("paid"), sum("balance")]
+        : undefined,
+    }]);
+  };
 
   // Rows read oldest trip first on a combined invoice.
   const oldestFirst = (list: any[]) =>
@@ -545,6 +582,7 @@ export default function AdminCompletedJobsPage() {
                 ))}
               </select>
               <DateRangeFilter from={dateFrom} to={dateTo} onChange={(f, t) => { setDateFrom(f); setDateTo(t); }} />
+              <ExportExcelButton onExport={exportExcel} disabled={isLoading || displayedData.length === 0} />
               {selectedIds.size > 0 && (
                 <div className="flex items-center gap-1">
                   <button

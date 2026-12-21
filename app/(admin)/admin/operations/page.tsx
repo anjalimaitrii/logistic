@@ -6,6 +6,8 @@ import StatCard from "@/components/admin/StatCard";
 import CommonTable from "@/components/admin/CommonTable";
 import DateRangeFilter from "@/components/admin/DateRangeFilter";
 import OperationAssignmentDrawer from "@/components/admin/OperationAssignmentDrawer";
+import ExportExcelButton from "@/components/admin/ExportExcelButton";
+import { downloadExcel, excelFileName, numCell } from "@/lib/excelExport";
 import { Truck, Users, Clock, AlertTriangle, Eye, Edit2, ChevronRight, Search } from "lucide-react";
 import { bookingService } from "@/services/bookingService";
 import { assignmentService } from "@/services/assignmentService";
@@ -13,7 +15,7 @@ import { settlementService } from "@/services/settlementService";
 import { isTripCompleted } from "@/lib/tripCompletion";
 import { clientNameOf, companyNameOf } from "@/lib/bookingParty";
 import { cleanDriverName } from "@/services/liveTrackingService";
-import { formatDate, inDateRange } from "@/lib/datetime";
+import { formatDate, inDateRange, todayAppDateKey } from "@/lib/datetime";
 
 export default function AdminOperations() {
   const [selectedJob, setSelectedJob] = useState<any | null>(null);
@@ -170,6 +172,18 @@ export default function AdminOperations() {
       raw: { ...b, assignment, isApproved: settlement?.status === "Approved" }
     };
   });
+
+  // Every row the filters let through, not just the page on screen.
+  const exportExcel = () =>
+    downloadExcel(excelFileName("operations", dateFrom, dateTo, todayAppDateKey()), [{
+      name: "Operations",
+      columns: ["Job ID", "Date", "Schedule", "Company", "Client", "Route", "Status", "Driver", "Truck", "Weight (kg)", "Goods Type"],
+      rows: tableData.map(r => [
+        r.id, r.date, r.scheduleDate, r.companyName, r.clientName, r.route.join(" → "),
+        r.status, r.driverName, r.truckNumber, numCell(r.weight),
+        Array.isArray(r.goodsType) ? r.goodsType.join(", ") : (r.goodsType || ""),
+      ]),
+    }]);
 
   const columns = [
     { label: "Job ID", key: "id", render: (val: string) => <span className="font-semibold text-primary">#{val}</span> },
@@ -339,6 +353,7 @@ export default function AdminOperations() {
                 {uniqueClients.map(c => <option key={c} value={c}>{c}</option>)}
               </select>
               <DateRangeFilter from={dateFrom} to={dateTo} onChange={(f, t) => { setDateFrom(f); setDateTo(t); }} />
+              <ExportExcelButton onExport={exportExcel} disabled={isLoading || tableData.length === 0} />
               <div className="bg-emerald-50 text-emerald-600 px-3 py-1.5 rounded-xl text-[10px] font-bold uppercase tracking-widest border border-emerald-100 flex items-center gap-2">
                 <div className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
                 {filteredBookings.length} Result{filteredBookings.length !== 1 ? 's' : ''}
